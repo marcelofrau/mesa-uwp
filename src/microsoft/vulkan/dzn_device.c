@@ -1187,7 +1187,7 @@ dzn_physical_device_create(struct vk_instance *instance,
    dzn_physical_device_init_uuids(pdev);
 
    /* Raw D3D12 caps that select different Dozen code paths, logged so PC and Xbox runs can be diffed. */
-   fprintf(stderr,
+   mesa_loge(
            "G64-DZN-CAPS: \"%s\" warp=%d fl=0x%x sm=0x%x uma=%d ccuma=%d heap_tier=%d "
            "typed_uav_load_ext=%d wave=%u-%u native16=%d view_inst_tier=%d cast_fully_typed=%d "
            "enhanced_barriers=%d relaxed_casting=%d unrestricted_pitch=%d legacycaps=%d\n",
@@ -1209,7 +1209,7 @@ dzn_physical_device_create(struct vk_instance *instance,
    for (uint32_t i = 0; i < ARRAY_SIZE(g64_formats); i++) {
       D3D12_FEATURE_DATA_FORMAT_SUPPORT fmt = { .Format = g64_formats[i] };
       HRESULT hr = ID3D12Device1_CheckFeatureSupport(pdev->dev, D3D12_FEATURE_FORMAT_SUPPORT, &fmt, sizeof(fmt));
-      fprintf(stderr, "G64-DZN-FMT: \"%s\" dxgi=%d hr=0x%08lx support1=0x%08x support2=0x%08x\n",
+      mesa_loge("G64-DZN-FMT: \"%s\" dxgi=%d hr=0x%08lx support1=0x%08x support2=0x%08x\n",
               pdev->desc.description, (int)g64_formats[i], (unsigned long)hr,
               (unsigned)fmt.Support1, (unsigned)fmt.Support2);
    }
@@ -1232,7 +1232,7 @@ dzn_physical_device_create(struct vk_instance *instance,
       unsigned long sm = strtoul(g64_max_sm, NULL, 16);
       if (sm >= D3D_SHADER_MODEL_6_1 && sm < (unsigned long)pdev->shader_model)
          pdev->shader_model = (D3D_SHADER_MODEL)sm;
-      fprintf(stderr, "G64-DZN-CAPS: DZN_G64_MAX_SHADER_MODEL=%s -> sm=0x%x\n", g64_max_sm, pdev->shader_model);
+      mesa_loge("G64-DZN-CAPS: DZN_G64_MAX_SHADER_MODEL=%s -> sm=0x%x\n", g64_max_sm, pdev->shader_model);
    }
 
    /* Reproduce GPUs without native 16-bit ops (e.g. Xbox) on any device */

@@ -39,7 +39,7 @@ dzn_g64_fix_enabled(const char *name)
    static const char *disabled = (const char *)1;
    if (disabled == (const char *)1) {
       disabled = os_get_option("DZN_G64_DISABLE_FIX");
-      fprintf(stderr, "G64-DZN-FIX: DZN_G64_DISABLE_FIX=\"%s\"\n", disabled ? disabled : "");
+      mesa_loge("G64-DZN-FIX: DZN_G64_DISABLE_FIX=\"%s\"\n", disabled ? disabled : "");
    }
    return !disabled || !strstr(disabled, name);
 }
@@ -713,7 +713,7 @@ dzn_image_layout_to_state(const struct dzn_image *image,
 
    static unsigned warned;
    if (warned++ < 16)
-      fprintf(stderr, "G64-DZN-WARN: dzn_image_layout_to_state: unhandled layout %d, using COMMON\n", (int)layout);
+      mesa_loge("G64-DZN-WARN: dzn_image_layout_to_state: unhandled layout %d, using COMMON\n", (int)layout);
    return D3D12_RESOURCE_STATE_COMMON;
 }
 
