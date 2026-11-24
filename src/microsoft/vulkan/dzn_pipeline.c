@@ -255,8 +255,13 @@ dzn_pipeline_get_nir_shader(struct dzn_device *device,
          .register_space = DZN_REGISTER_SPACE_PUSH_CONSTANT,
          .base_shader_register = 0,
       },
-      .first_vertex_and_base_instance_mode = pdev->options21.ExtendedCommandInfoSupported ?
-            DXIL_SPIRV_SYSVAL_TYPE_NATIVE : DXIL_SPIRV_SYSVAL_TYPE_RUNTIME_DATA,
+      /* G64: startVertexLocation/startInstanceLocation require DXIL 1.5 (SM 6.5+); using the
+       * native opcodes below that shader model emits DXIL the 1.9 validator rejects, which
+       * retail Xbox accepts silently and miscompiles. Fall back to runtime data. */
+      .first_vertex_and_base_instance_mode =
+            (pdev->options21.ExtendedCommandInfoSupported &&
+             pdev->shader_model >= D3D_SHADER_MODEL_6_5) ?
+               DXIL_SPIRV_SYSVAL_TYPE_NATIVE : DXIL_SPIRV_SYSVAL_TYPE_RUNTIME_DATA,
       .workgroup_id_mode = DXIL_SPIRV_SYSVAL_TYPE_RUNTIME_DATA,
       .yz_flip = {
          .mode = options->yz_flip_mode,

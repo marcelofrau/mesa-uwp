@@ -1190,7 +1190,7 @@ dzn_physical_device_create(struct vk_instance *instance,
    mesa_loge(
            "G64-DZN-CAPS: \"%s\" warp=%d fl=0x%x sm=0x%x uma=%d ccuma=%d heap_tier=%d "
            "typed_uav_load_ext=%d wave=%u-%u native16=%d view_inst_tier=%d cast_fully_typed=%d "
-           "enhanced_barriers=%d relaxed_casting=%d unrestricted_pitch=%d legacycaps=%d\n",
+           "enhanced_barriers=%d relaxed_casting=%d unrestricted_pitch=%d ext_cmd_info=%d legacycaps=%d\n",
            pdev->desc.description, pdev->desc.is_warp, pdev->feature_level, pdev->shader_model,
            pdev->architecture.UMA, pdev->architecture.CacheCoherentUMA, pdev->options.ResourceHeapTier,
            pdev->options.TypedUAVLoadAdditionalFormats, pdev->options1.WaveLaneCountMin,
@@ -1198,6 +1198,7 @@ dzn_physical_device_create(struct vk_instance *instance,
            pdev->options3.ViewInstancingTier, pdev->options3.CastingFullyTypedFormatSupported,
            pdev->options12.EnhancedBarriersSupported, pdev->options12.RelaxedFormatCastingSupported,
            pdev->options13.UnrestrictedBufferTextureCopyPitchSupported,
+           pdev->options21.ExtendedCommandInfoSupported,
            (dzn_instance->debug_flags & DZN_DEBUG_LEGACY_CAPS) != 0);
 
    /* Per-format support for the formats paraLLEl-RDP's VI and blit use (Xbox lacks some typed UAV loads). */
