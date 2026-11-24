@@ -228,8 +228,14 @@ dzn_image_create(struct dzn_device *device,
          (pCreateInfo->samples > 1 ? D3D12_BARRIER_ACCESS_RESOLVE_SOURCE : 0);
    }
 
+   /* G64: with CastingFullyTypedFormatSupported a MUTABLE image can stay fully-typed and
+    * views cast directly. Retail Xbox mis-samples TYPELESS mutable images (deterministic
+    * per-scanline scrambling in the final blit) while its RTV writes and copies stay
+    * correct, and the non-typeless OSD image samples cleanly — so only promote to TYPELESS
+    * when fully-typed casting is unavailable. */
    if ((image->vk.create_flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
-       !pdev->options12.RelaxedFormatCastingSupported)
+       !pdev->options12.RelaxedFormatCastingSupported &&
+       !pdev->options3.CastingFullyTypedFormatSupported)
       image->desc.Format = dzn_get_typeless_dxgi_format(image->desc.Format);
 
    if (image->desc.SampleDesc.Count > 1)
