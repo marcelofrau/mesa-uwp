@@ -30,13 +30,17 @@
 
 #include "util/os_misc.h"
 
+#include <stdio.h>
+
 /* DZN_G64_DISABLE_FIX=layouts,arrayviews turns the gopher64/Xbox fixes below off for A/B runs. */
 static bool
 dzn_g64_fix_enabled(const char *name)
 {
    static const char *disabled = (const char *)1;
-   if (disabled == (const char *)1)
+   if (disabled == (const char *)1) {
       disabled = os_get_option("DZN_G64_DISABLE_FIX");
+      fprintf(stderr, "G64-DZN-FIX: DZN_G64_DISABLE_FIX=\"%s\"\n", disabled ? disabled : "");
+   }
    return !disabled || !strstr(disabled, name);
 }
 
