@@ -1218,10 +1218,10 @@ dzn_physical_device_create(struct vk_instance *instance,
    if (dzn_instance->debug_flags & DZN_DEBUG_MULTIVIEW)
       pdev->options3.ViewInstancingTier = D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED;
 
-   /* Reproduce an older D3D12 runtime (assumed Xbox UWP) on a modern PC: legacy barriers,
-    * typeless mutable images and 256-byte copy pitch. Check G64-DZN-CAPS on Xbox to confirm. */
+   /* Reproduce an older D3D12 runtime (Xbox UWP, caps measured 2026-11-24): legacy barriers,
+    * no relaxed casting, 256-byte copy pitch. CastingFullyTyped stays 1 — the console reports
+    * 1, and clearing it made PC parity exercise a path the console never takes. */
    if (dzn_instance->debug_flags & DZN_DEBUG_LEGACY_CAPS) {
-      pdev->options3.CastingFullyTypedFormatSupported = false;
       pdev->options12.EnhancedBarriersSupported = false;
       pdev->options12.RelaxedFormatCastingSupported = false;
       pdev->options13.UnrestrictedBufferTextureCopyPitchSupported = false;
