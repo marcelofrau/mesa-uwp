@@ -147,7 +147,11 @@ dzn_physical_device_get_extensions(struct dzn_physical_device *pdev)
       .EXT_debug_marker                      = true,
       .EXT_descriptor_indexing               = pdev->shader_model >= D3D_SHADER_MODEL_6_6,
 #if defined(_WIN32)
+#ifdef _XBOX_UWP
+      .EXT_external_memory_host              = false,
+#else
       .EXT_external_memory_host              = pdev->dev13,
+#endif
 #endif
       .EXT_scalar_block_layout               = true,
       .EXT_separate_stencil_usage            = true,
@@ -562,9 +566,12 @@ dzn_physical_device_init_memory(struct dzn_physical_device *pdev)
    mem->memoryTypes[mem->memoryTypeCount++] = (VkMemoryType) {
       .propertyFlags = ram_device_local_property |
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                       VK_MEMORY_PROPERTY_HOST_CACHED_BIT |
-                       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-     .heapIndex = mem->memoryHeapCount - 1,
+                       VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+#ifndef _XBOX_UWP
+                       | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+#endif
+                       ,
+      .heapIndex = mem->memoryHeapCount - 1,
    };
 
    if (!pdev->architecture.UMA) {
@@ -2658,11 +2665,12 @@ deduce_heap_properties_from_memory(struct dzn_physical_device *pdevice,
        !pdevice->architecture.UMA) ?
       D3D12_MEMORY_POOL_L1 : D3D12_MEMORY_POOL_L0;
 #ifdef _XBOX_UWP
-   /* On Xbox Series, CPU writes through WRITE_BACK mappings are not seen by
-    * the GPU, and Dozen's Flush/InvalidateMappedMemoryRanges are no-ops.
-    * Keep all host-visible memory write-combined so CPU<->GPU accesses do
-    * not sit in incoherent CPU cache lines. */
-   const bool allow_write_back = false;
+   /* On Xbox Series, keep HOST_VISIBLE|HOST_COHERENT uploads write-combined
+    * (cache_coherent_uma = false) so CPU->GPU writes never sit in incoherent
+    * CPU caches, while allowing HOST_CACHED (non-coherent) readback buffers to
+    * use WRITE_BACK for fast CPU reads (paired with explicit clflush in
+    * Flush/InvalidateMappedMemoryRanges). */
+   const bool allow_write_back = true;
    const bool cache_coherent_uma = false;
 #else
    const bool allow_write_back = true;
@@ -3106,11 +3114,43 @@ dzn_UnmapMemory(VkDevice _device,
    mem->map_size = 0;
 }
 
+#if defined(_XBOX_UWP) && (defined(_M_X64) || defined(__x86_64__))
+#include <intrin.h>
+static void
+dzn_clflush_mapped_ranges(uint32_t memoryRangeCount,
+                          const VkMappedMemoryRange *pMemoryRanges)
+{
+   bool flushed = false;
+   for (uint32_t i = 0; i < memoryRangeCount; i++) {
+      VK_FROM_HANDLE(dzn_device_memory, mem, pMemoryRanges[i].memory);
+      if (!mem || !mem->map)
+         continue;
+      VkDeviceSize offset = pMemoryRanges[i].offset;
+      VkDeviceSize size = pMemoryRanges[i].size;
+      if (offset >= mem->size)
+         continue;
+      if (size == VK_WHOLE_SIZE || offset + size > mem->size)
+         size = mem->size - offset;
+      const uint8_t *p = (const uint8_t *)mem->map + offset;
+      const uint8_t *end = p + size;
+      const uint8_t *line = (const uint8_t *)((uintptr_t)p & ~(uintptr_t)63);
+      for (; line < end; line += 64)
+         _mm_clflush(line);
+      flushed = true;
+   }
+   if (flushed)
+      _mm_mfence();
+}
+#endif
+
 VKAPI_ATTR VkResult VKAPI_CALL
 dzn_FlushMappedMemoryRanges(VkDevice _device,
                             uint32_t memoryRangeCount,
                             const VkMappedMemoryRange *pMemoryRanges)
 {
+#if defined(_XBOX_UWP) && (defined(_M_X64) || defined(__x86_64__))
+   dzn_clflush_mapped_ranges(memoryRangeCount, pMemoryRanges);
+#endif
    return VK_SUCCESS;
 }
 
@@ -3119,6 +3159,9 @@ dzn_InvalidateMappedMemoryRanges(VkDevice _device,
                                  uint32_t memoryRangeCount,
                                  const VkMappedMemoryRange *pMemoryRanges)
 {
+#if defined(_XBOX_UWP) && (defined(_M_X64) || defined(__x86_64__))
+   dzn_clflush_mapped_ranges(memoryRangeCount, pMemoryRanges);
+#endif
    return VK_SUCCESS;
 }
 

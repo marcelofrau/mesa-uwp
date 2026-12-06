@@ -1115,6 +1115,14 @@ dzn_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
     * D3D12 barrier API.
     */
    if (info->memoryBarrierCount) {
+#ifdef _XBOX_UWP
+      D3D12_RESOURCE_BARRIER barrier = {
+         .Type = D3D12_RESOURCE_BARRIER_TYPE_UAV,
+         .Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE,
+         .UAV = { .pResource = NULL },
+      };
+      ID3D12GraphicsCommandList1_ResourceBarrier(cmdbuf->cmdlist, 1, &barrier);
+#else
       D3D12_RESOURCE_BARRIER barriers[2] = { 0 };
 
       barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -1125,8 +1133,12 @@ dzn_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
       barriers[1].Aliasing.pResourceBefore = NULL;
       barriers[1].Aliasing.pResourceAfter = NULL;
       ID3D12GraphicsCommandList1_ResourceBarrier(cmdbuf->cmdlist, 2, barriers);
+#endif
    }
 
+#ifdef _XBOX_UWP
+   if (!info->memoryBarrierCount)
+#endif
    for (uint32_t i = 0; i < info->bufferMemoryBarrierCount; i++) {
       VK_FROM_HANDLE(dzn_buffer, buf, info->pBufferMemoryBarriers[i].buffer);
       D3D12_RESOURCE_BARRIER barrier = { 0 };

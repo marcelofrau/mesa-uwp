@@ -139,30 +139,55 @@ dzn_sync_wait(struct vk_device *device,
 {
    struct dzn_device *ddev = container_of(device, struct dzn_device, vk);
 
-#ifdef _WIN32
-   HANDLE event = CreateEventA(NULL, false, false, NULL);
-   if (event == NULL)
-      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
-#else
-   int event_fd = eventfd(0, EFD_CLOEXEC);
-   if (event_fd == -1)
-      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
-   /* The D3D12 event-based APIs in WSL expect an eventfd file descriptor cast to HANDLE */
-   HANDLE event = (HANDLE)(intptr_t)event_fd;
-#endif
-
    STACK_ARRAY(ID3D12Fence *, fences, wait_count);
    STACK_ARRAY(uint64_t, values, wait_count);
 
+   const bool wait_any = (wait_flags & VK_SYNC_WAIT_ANY) != 0;
+   bool all_ready = wait_count > 0;
+   bool any_ready = false;
    for (uint32_t i = 0; i < wait_count; i++) {
       struct dzn_sync *sync = container_of(waits[i].sync, struct dzn_sync, vk);
 
       fences[i] = sync->fence;
       values[i] = (sync->vk.flags & VK_SYNC_IS_TIMELINE) ? waits[i].wait_value : 1;
+      const bool ready = ID3D12Fence_GetCompletedValue(fences[i]) >= values[i];
+      if (ready)
+         any_ready = true;
+      else
+         all_ready = false;
+   }
+   if (wait_count == 0 || (wait_any ? any_ready : all_ready)) {
+      STACK_ARRAY_FINISH(fences);
+      STACK_ARRAY_FINISH(values);
+      return VK_SUCCESS;
    }
 
+#ifdef _WIN32
+   static __declspec(thread) HANDLE tls_event = NULL;
+   if (tls_event == NULL) {
+      tls_event = CreateEventA(NULL, false, false, NULL);
+      if (tls_event == NULL) {
+         STACK_ARRAY_FINISH(fences);
+         STACK_ARRAY_FINISH(values);
+         return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+      }
+   } else {
+      ResetEvent(tls_event);
+   }
+   HANDLE event = tls_event;
+#else
+   int event_fd = eventfd(0, EFD_CLOEXEC);
+   if (event_fd == -1) {
+      STACK_ARRAY_FINISH(fences);
+      STACK_ARRAY_FINISH(values);
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+   }
+   /* The D3D12 event-based APIs in WSL expect an eventfd file descriptor cast to HANDLE */
+   HANDLE event = (HANDLE)(intptr_t)event_fd;
+#endif
+
    D3D12_MULTIPLE_FENCE_WAIT_FLAGS flags =
-      (wait_flags & VK_SYNC_WAIT_ANY) ?
+      wait_any ?
       D3D12_MULTIPLE_FENCE_WAIT_FLAG_ANY :
       D3D12_MULTIPLE_FENCE_WAIT_FLAG_ALL;
 
@@ -174,9 +199,7 @@ dzn_sync_wait(struct vk_device *device,
                                                               event))) {
       STACK_ARRAY_FINISH(fences);
       STACK_ARRAY_FINISH(values);
-#ifdef _WIN32
-      CloseHandle(event);
-#else
+#ifndef _WIN32
       close(event_fd);
 #endif
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -204,7 +227,6 @@ dzn_sync_wait(struct vk_device *device,
    DWORD res =
       WaitForSingleObject(event, timeout_ms);
 
-   CloseHandle(event);
    VkResult ret = VK_SUCCESS;
    if (res == WAIT_TIMEOUT)
       ret = VK_TIMEOUT;

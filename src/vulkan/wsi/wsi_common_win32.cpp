@@ -402,7 +402,9 @@ static const VkPresentModeKHR present_modes_gdi[] = {
    VK_PRESENT_MODE_FIFO_KHR,
 };
 static const VkPresentModeKHR present_modes_dxgi[] = {
+#ifndef _XBOX_UWP
    VK_PRESENT_MODE_IMMEDIATE_KHR,
+#endif
    VK_PRESENT_MODE_MAILBOX_KHR,
    VK_PRESENT_MODE_FIFO_KHR,
 };
@@ -805,8 +807,12 @@ wsi_win32_queue_present_dxgi(struct wsi_win32_swapchain *chain,
 
    image->state = WSI_IMAGE_QUEUED;
    UINT sync_interval = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 0;
+#ifdef _XBOX_UWP
+   UINT present_flags = 0;
+#else
    UINT present_flags = chain->base.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ?
       DXGI_PRESENT_ALLOW_TEARING : 0;
+#endif
 
    HRESULT hres = chain->dxgi->Present1(sync_interval, present_flags, &params);
    switch (hres) {
@@ -903,8 +909,12 @@ wsi_win32_surface_create_swapchain_dxgi(
       DXGI_SCALING_STRETCH,
       DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
       alpha_mode,
+#ifdef _XBOX_UWP
+      0u
+#else
       chain->base.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ?
          DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u
+#endif
    };
 
    const VkImageUsageFlags2KHR image_usage = vk_swapchain_usage_flags(create_info);
