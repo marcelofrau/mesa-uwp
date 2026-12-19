@@ -232,6 +232,8 @@ dzn_pipeline_get_nir_shader(struct dzn_device *device,
          if ((*nir)->info.stage == MESA_SHADER_VERTEX &&
              BITSET_TEST((*nir)->info.system_values_read, SYSTEM_VALUE_FIRST_VERTEX))
             metadata->needs_draw_sysvals = true;
+         if (stage == MESA_SHADER_COMPUTE)
+            metadata->reads_num_workgroups = BITSET_TEST((*nir)->info.system_values_read, SYSTEM_VALUE_NUM_WORKGROUPS);
          return VK_SUCCESS;
       }
    }
@@ -293,6 +295,8 @@ dzn_pipeline_get_nir_shader(struct dzn_device *device,
       /* Cache this additional metadata */
       if (metadata->needs_draw_sysvals)
          BITSET_SET((*nir)->info.system_values_read, SYSTEM_VALUE_FIRST_VERTEX);
+      if (metadata->reads_num_workgroups)
+         BITSET_SET((*nir)->info.system_values_read, SYSTEM_VALUE_NUM_WORKGROUPS);
       vk_pipeline_cache_add_nir(cache, hash, BLAKE3_KEY_LEN, *nir);
    }
 
@@ -2446,7 +2450,7 @@ dzn_pipeline_cache_lookup_compute_pipeline(struct vk_pipeline_cache *cache,
                                            uint8_t *pipeline_hash,
                                            D3D12_PIPELINE_STATE_STREAM_DESC *stream_desc,
                                            D3D12_SHADER_BYTECODE *dxil,
-                                           bool *cache_hit)
+                                           bool *cache_hit, bool *direct_dispatch_args)
 {
    *cache_hit = false;
 
@@ -2465,7 +2469,10 @@ dzn_pipeline_cache_lookup_compute_pipeline(struct vk_pipeline_cache *cache,
    struct dzn_cached_blob *cached_blob =
       container_of(cache_obj, struct dzn_cached_blob, base);
 
-   assert(cached_blob->size == BLAKE3_KEY_LEN);
+   if (cached_blob->size != BLAKE3_KEY_LEN + 1) {
+      vk_pipeline_cache_object_unref(cache->base.device, cache_obj);
+      return VK_SUCCESS;
+   }
 
    const uint8_t *dxil_hash = cached_blob->data;
    mesa_shader_stage stage;
@@ -2478,6 +2485,7 @@ dzn_pipeline_cache_lookup_compute_pipeline(struct vk_pipeline_cache *cache,
 
    assert(stage == MESA_SHADER_COMPUTE);
 
+   *direct_dispatch_args = dxil_hash[BLAKE3_KEY_LEN] == 1;
    d3d12_compute_pipeline_state_stream_new_desc(stream_desc, CS, D3D12_SHADER_BYTECODE, slot);
    *slot = *dxil;
    *cache_hit = true;
@@ -2490,10 +2498,10 @@ out:
 static void
 dzn_pipeline_cache_add_compute_pipeline(struct vk_pipeline_cache *cache,
                                         uint8_t *pipeline_hash,
-                                        uint8_t *dxil_hash)
+                                        uint8_t *dxil_hash, bool direct_dispatch_args)
 {
    struct vk_pipeline_cache_object *cache_obj =
-      dzn_cached_blob_create(cache->base.device, pipeline_hash, NULL, BLAKE3_KEY_LEN);
+      dzn_cached_blob_create(cache->base.device, pipeline_hash, NULL, BLAKE3_KEY_LEN + 1);
    if (!cache_obj)
       return;
 
@@ -2501,6 +2509,7 @@ dzn_pipeline_cache_add_compute_pipeline(struct vk_pipeline_cache *cache,
       container_of(cache_obj, struct dzn_cached_blob, base);
 
    memcpy((void *)cached_blob->data, dxil_hash, BLAKE3_KEY_LEN);
+   ((uint8_t *)cached_blob->data)[BLAKE3_KEY_LEN] = direct_dispatch_args;
 
    cache_obj = vk_pipeline_cache_add_object(cache, cache_obj);
    vk_pipeline_cache_object_unref(cache->base.device, cache_obj);
@@ -2526,6 +2535,8 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
 
       _mesa_blake3_init(&pipeline_hash_ctx);
       vk_pipeline_hash_shader_stage(pipeline->base.flags, &info->stage, NULL, spirv_hash);
+      /* Previous cache entries lack the pre-lowering NumWorkGroups metadata. */
+      _mesa_blake3_update(&pipeline_hash_ctx, "dispatch-v2", sizeof("dispatch-v2"));
       _mesa_blake3_update(&pipeline_hash_ctx, &device->bindless, sizeof(device->bindless));
       _mesa_blake3_update(&pipeline_hash_ctx, spirv_hash, sizeof(spirv_hash));
       _mesa_blake3_update(&pipeline_hash_ctx, layout->stages[MESA_SHADER_COMPUTE].hash,
@@ -2535,7 +2546,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
       bool cache_hit = false;
       ret = dzn_pipeline_cache_lookup_compute_pipeline(cache, pipeline_hash,
                                                        stream_desc, shader,
-                                                       &cache_hit);
+                                                       &cache_hit, &pipeline->direct_dispatch_args);
       if (ret != VK_SUCCESS || cache_hit)
          goto out;
    }
@@ -2543,6 +2554,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
    if (cache) {
       blake3_hasher nir_hash_ctx;
       _mesa_blake3_init(&nir_hash_ctx);
+      _mesa_blake3_update(&nir_hash_ctx, "dispatch-v2", sizeof("dispatch-v2"));
       _mesa_blake3_update(&nir_hash_ctx, &device->bindless, sizeof(device->bindless));
       _mesa_blake3_update(&nir_hash_ctx, spirv_hash, sizeof(spirv_hash));
       _mesa_blake3_final(&nir_hash_ctx, nir_hash);
@@ -2561,6 +2573,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
    if (ret != VK_SUCCESS)
       return ret;
 
+   pipeline->direct_dispatch_args = !metadata.reads_num_workgroups;
    uint8_t bindings_hash[BLAKE3_KEY_LEN], dxil_hash[BLAKE3_KEY_LEN];
 
    NIR_PASS(_, nir, adjust_var_bindings, device, layout, cache ? bindings_hash : NULL);
@@ -2584,7 +2597,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
          assert(stage == MESA_SHADER_COMPUTE);
          d3d12_compute_pipeline_state_stream_new_desc(stream_desc, CS, D3D12_SHADER_BYTECODE, cs);
          *cs = *shader;
-         dzn_pipeline_cache_add_compute_pipeline(cache, pipeline_hash, dxil_hash);
+         dzn_pipeline_cache_add_compute_pipeline(cache, pipeline_hash, dxil_hash, pipeline->direct_dispatch_args);
          goto out;
       }
    }
@@ -2598,7 +2611,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
 
    if (cache) {
       dzn_pipeline_cache_add_dxil_shader(cache, dxil_hash, MESA_SHADER_COMPUTE, shader);
-      dzn_pipeline_cache_add_compute_pipeline(cache, pipeline_hash, dxil_hash);
+      dzn_pipeline_cache_add_compute_pipeline(cache, pipeline_hash, dxil_hash, pipeline->direct_dispatch_args);
    }
 
 out:
@@ -2686,9 +2699,15 @@ dzn_compute_pipeline_get_indirect_cmd_sig(struct dzn_compute_pipeline *pipeline)
       .pArgumentDescs = indirect_dispatch_args,
    };
 
+   if (pipeline->direct_dispatch_args) {
+      indirect_dispatch_desc.ByteStride = sizeof(D3D12_DISPATCH_ARGUMENTS);
+      indirect_dispatch_desc.NumArgumentDescs = 1;
+      indirect_dispatch_desc.pArgumentDescs = &indirect_dispatch_args[1];
+   }
+
    HRESULT hres =
       ID3D12Device1_CreateCommandSignature(device->dev, &indirect_dispatch_desc,
-                                           pipeline->base.root.sig,
+                                           pipeline->direct_dispatch_args ? NULL : pipeline->base.root.sig,
                                            &IID_ID3D12CommandSignature,
                                            (void **)&pipeline->indirect_cmd_sig);
    if (FAILED(hres))

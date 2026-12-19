@@ -5879,6 +5879,11 @@ dzn_CmdDispatchIndirect(VkCommandBuffer commandBuffer,
       return;
    }
 
+   if (pipeline->direct_dispatch_args) {
+      ID3D12GraphicsCommandList1_ExecuteIndirect(cmdbuf->cmdlist, cmdsig, 1, buf->res, offset, NULL, 0);
+      return;
+   }
+
    ID3D12Resource *exec_buf;
    VkResult result =
       dzn_cmd_buffer_alloc_internal_buf(cmdbuf, sizeof(D3D12_DISPATCH_ARGUMENTS) * 2,

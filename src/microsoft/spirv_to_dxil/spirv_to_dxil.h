@@ -80,6 +80,7 @@ struct dxil_spirv_metadata {
    // buffer, and therefore piping them to the runtime data buffer is extra
    // complex.
    bool needs_draw_sysvals;
+   bool reads_num_workgroups;
 };
 
 struct dxil_spirv_object {

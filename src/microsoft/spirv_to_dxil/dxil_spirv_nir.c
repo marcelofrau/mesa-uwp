@@ -972,6 +972,7 @@ dxil_spirv_nir_passes(nir_shader *nir,
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    metadata->needs_draw_sysvals = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FIRST_VERTEX) ||
                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BASE_INSTANCE);
+   metadata->reads_num_workgroups = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_NUM_WORKGROUPS);
 
    NIR_PASS(metadata->requires_runtime_data, nir,
             dxil_spirv_nir_lower_shader_system_values,

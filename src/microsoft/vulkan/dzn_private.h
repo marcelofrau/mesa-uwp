@@ -1037,6 +1037,7 @@ VkFormat dzn_graphics_pipeline_patch_vi_format(VkFormat format);
 
 struct dzn_compute_pipeline {
    struct dzn_pipeline base;
+   bool direct_dispatch_args;
    struct {
       uint32_t x, y, z;
    } local_size;
