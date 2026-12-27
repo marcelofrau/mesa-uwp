@@ -195,6 +195,7 @@ static const struct debug_control dzn_debug_options[] = {
    { "multiview", DZN_DEBUG_MULTIVIEW },
    { "no16bit", DZN_DEBUG_NO16BIT },
    { "legacycaps", DZN_DEBUG_LEGACY_CAPS },
+   { "fullbarriers", DZN_DEBUG_FULL_BARRIERS },
    { NULL, 0 }
 };
 

@@ -1114,15 +1114,15 @@ dzn_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
     * Scopes are not taken into account, but that's inherent to the current
     * D3D12 barrier API.
     */
-   if (info->memoryBarrierCount) {
 #ifdef _XBOX_UWP
-      D3D12_RESOURCE_BARRIER barrier = {
-         .Type = D3D12_RESOURCE_BARRIER_TYPE_UAV,
-         .Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE,
-         .UAV = { .pResource = NULL },
-      };
-      ID3D12GraphicsCommandList1_ResourceBarrier(cmdbuf->cmdlist, 1, &barrier);
+   /* The trimmed barriers are for the console; desktop drivers can ask for the full set. */
+   const struct dzn_instance *instance =
+      container_of(cmdbuf->vk.base.device->physical->instance, struct dzn_instance, vk);
+   const bool trim_barriers = !(instance->debug_flags & DZN_DEBUG_FULL_BARRIERS);
 #else
+   const bool trim_barriers = false;
+#endif
+   if (info->memoryBarrierCount) {
       D3D12_RESOURCE_BARRIER barriers[2] = { 0 };
 
       barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -1132,13 +1132,10 @@ dzn_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
       barriers[1].Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
       barriers[1].Aliasing.pResourceBefore = NULL;
       barriers[1].Aliasing.pResourceAfter = NULL;
-      ID3D12GraphicsCommandList1_ResourceBarrier(cmdbuf->cmdlist, 2, barriers);
-#endif
+      ID3D12GraphicsCommandList1_ResourceBarrier(cmdbuf->cmdlist, trim_barriers ? 1 : 2, barriers);
    }
 
-#ifdef _XBOX_UWP
-   if (!info->memoryBarrierCount)
-#endif
+   if (!trim_barriers || !info->memoryBarrierCount)
    for (uint32_t i = 0; i < info->bufferMemoryBarrierCount; i++) {
       VK_FROM_HANDLE(dzn_buffer, buf, info->pBufferMemoryBarriers[i].buffer);
       D3D12_RESOURCE_BARRIER barrier = { 0 };
